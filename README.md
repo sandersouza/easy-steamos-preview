@@ -2,11 +2,11 @@
 
 # Easy SteamOS Preview
 
-**SteamOS 3.10.3** · UEFI x86-64 · GPT · Sistemas A/B
+**SteamOS** · UEFI x86-64 · GPT · Sistemas A/B
 
 Restaure o SteamOS em um SSD ou em uma unidade USB. No primeiro boot, o sistema amplia a partição de dados para ocupar o espaço disponível.
 
-[Baixar a imagem](#download) · [Unir e validar](#unir) · [Gravar com Etcher](#balenaetcher) · [Gravar pelo terminal](#linux) · [Primeiro boot](#primeiro-boot) · [Testes](#testes)
+[Baixar a imagem](#download) · [Unir e validar](#unir) · [Gravar com Etcher](#balenaetcher) · [Gravar pelo terminal](#linux) · [Primeiro boot](#primeiro-boot)
 
 </div>
 
@@ -16,47 +16,45 @@ Restaure o SteamOS em um SSD ou em uma unidade USB. No primeiro boot, o sistema 
 <a id="download"></a>
 ## Baixar a imagem de restauração
 
-As imagens são distribuídas em partes nas [Releases do projeto](https://github.com/sandersouza/easy-steamos-preview/releases). Para a versão **3.10.3**, abra `release-3.10.3` e baixe os **seis arquivos** em **Assets**. Os pacotes de código-fonte do GitHub não incluem a imagem.
+1. Abra as [Releases do projeto](https://github.com/sandersouza/easy-steamos-preview/releases). Consulte nas notas da versão escolhida a capacidade do disco, os requisitos de hardware, os tamanhos e as somas de verificação.
+2. Em **Assets**, baixe todas as partes numeradas e o arquivo `.img.xz.md5` correspondente. Os pacotes de código-fonte não incluem a imagem.
+3. Guarde os arquivos de uma única release em uma pasta vazia e preserve os nomes originais. Use outra unidade que não seja o destino da gravação.
 
-| Arquivo | Tamanho em bytes |
-| --- | ---: |
-| `SteamOS-3.10.3-Backup.img.xz.001` | 1.900.000.000 |
-| `SteamOS-3.10.3-Backup.img.xz.002` | 1.900.000.000 |
-| `SteamOS-3.10.3-Backup.img.xz.003` | 1.900.000.000 |
-| `SteamOS-3.10.3-Backup.img.xz.004` | 1.900.000.000 |
-| `SteamOS-3.10.3-Backup.img.xz.005` | 1.107.872.492 |
-| `SteamOS-3.10.3-Backup.img.xz.md5` | 63 |
-
-Salve tudo na mesma pasta, mantendo os nomes originais. Reserve **18 GB livres antes do download** para as partes e a imagem reunida. Use uma unidade diferente do destino, com suporte a arquivos maiores que 4 GB, como ext4, NTFS, exFAT ou APFS. FAT32 não comporta a imagem final.
+Reserve pelo menos o dobro do tamanho compactado para armazenar as partes e o arquivo reunido. Use um sistema de arquivos que comporte a imagem final, como ext4, NTFS, exFAT ou APFS.
 
 <a id="unir"></a>
 ## Unir as partes e validar o MD5
 
-Abra o terminal na pasta dos downloads e execute **apenas o bloco do seu sistema**. Os comandos unem as partes de `.001` a `.005` em ordem e verificam o arquivo compactado. O arquivo `.md5` serve apenas para a conferência.
+Abra o terminal na pasta dos downloads. Execute apenas o bloco do seu sistema. Os comandos identificam a imagem pelo nome do único arquivo `.img.xz.md5` e unem as partes em ordem numérica. O arquivo de verificação fica separado.
 
 ### Linux · Bash
 
 ```bash
 (
   set -eC
-  img=SteamOS-3.10.3-Backup.img.xz
-  cat "$img".{001,002,003,004,005} > "$img"
-  md5sum -c "$img.md5"
+  set -- ./*.img.xz.md5
+  [[ $# == 1 && -f "$1" ]] || { echo 'Use uma pasta com um único arquivo MD5.'; exit 1; }
+  img=${1%.md5}
+  cat "$img".[0-9][0-9][0-9] > "$img"
+  atual=$(md5sum "$img")
+  [[ "${atual%% *}" == "$(awk 'NR==1 {print $1}' "$1")" ]] || { echo 'MD5 divergente. Pare.'; exit 1; }
+  echo "MD5 OK — $atual"
 )
 ```
-
-O resultado esperado é `SteamOS-3.10.3-Backup.img.xz: OK`.
 
 ### Windows · PowerShell
 
 ```powershell
 & {
     $ErrorActionPreference = 'Stop'
-    $img = 'SteamOS-3.10.3-Backup.img.xz'
-    $md5 = ((Get-Content -LiteralPath "$img.md5" -Raw) -split '\s+')[0]
-    $partes = 1..5 | ForEach-Object {
-        Get-Item -LiteralPath ('{0}.{1:D3}' -f $img, $_)
-    }
+    $somas = @(Get-ChildItem -File -Filter '*.img.xz.md5')
+    if ($somas.Count -ne 1) { throw 'Use uma pasta com um único arquivo MD5.' }
+    $img = $somas[0].BaseName
+    $md5 = ((Get-Content -LiteralPath $somas[0].FullName -Raw) -split '\s+')[0]
+    $partes = @(Get-ChildItem -File | Where-Object {
+        $_.Name -match ('^' + [regex]::Escape($img) + '\.[0-9]{3}$')
+    } | Sort-Object Name)
+    if (!$partes.Count) { throw 'Nenhuma parte encontrada.' }
     $destino = [IO.File]::Open((Join-Path $PWD.Path $img), 'CreateNew', 'Write')
     try {
         foreach ($parte in $partes) {
@@ -75,8 +73,10 @@ O resultado esperado é `SteamOS-3.10.3-Backup.img.xz: OK`.
 ```zsh
 (
   set -eC
-  img=SteamOS-3.10.3-Backup.img.xz
-  cat "$img".{001,002,003,004,005} > "$img"
+  set -- ./*.img.xz.md5
+  [[ $# == 1 && -f "$1" ]] || { echo 'Use uma pasta com um único arquivo MD5.'; exit 1; }
+  img=${1%.md5}
+  cat "$img".[0-9][0-9][0-9] > "$img"
   esperado=$(awk 'NR==1 {print $1}' "$img.md5")
   atual=$(md5 -q "$img")
   [[ "$atual" == "$esperado" ]] || { echo "MD5 divergente. Não grave a imagem."; exit 1; }
@@ -86,12 +86,7 @@ O resultado esperado é `SteamOS-3.10.3-Backup.img.xz: OK`.
 
 ### Antes de gravar
 
-Confira se o resultado é **OK** e se os dados correspondem a esta versão.
-
-| Imagem reunida | `SteamOS-3.10.3-Backup.img.xz` |
-| --- | --- |
-| Tamanho | 8.707.872.492 bytes |
-| MD5 | `e7bc8ab08f111433cee9e2306e4d545c` |
+Só prossiga se aparecer **MD5 OK** e o valor coincidir com o publicado nas notas da release. Confira também o tamanho do arquivo `.img.xz` reunido.
 
 > [!IMPORTANT]
 > **Se a validação falhar, pare.** Confira os nomes e tamanhos das partes, baixe novamente as que estiverem incorretas e mova a imagem incompleta para outra pasta antes de repetir a união. Os comandos evitam sobrescrever uma imagem existente.
@@ -102,9 +97,8 @@ Com o MD5 confirmado, use **somente o arquivo final `.img.xz`** no [Etcher](#bal
 
 | Item | O que você precisa |
 | --- | --- |
-| Imagem | `SteamOS-3.10.3-Backup.img.xz` · **8,71 GB** |
-| Destino | **32 GB ou mais** recomendados · setores lógicos de 512 bytes |
-| Tamanho descompactado | 16.108.224.512 bytes · uma unidade de 16 GB é pequena demais |
+| Imagem | Arquivo `.img.xz` reunido e verificado |
+| Destino | Capacidade indicada nas notas da release · setores lógicos de 512 bytes |
 | Computador | Firmware UEFI x86-64 e hardware compatível com o SteamOS |
 | Verificação | Arquivo `.md5` disponível nos [artefatos da release](#download) |
 
@@ -116,7 +110,7 @@ Com o MD5 confirmado, use **somente o arquivo final `.img.xz`** no [Etcher](#bal
 
 **[Baixar para Windows, macOS ou Linux](https://etcher.balena.io/)** · [Versões oficiais no GitHub](https://github.com/balena-io/etcher/releases/latest)
 
-1. Abra o Etcher e clique em **Flash from file**. Selecione `SteamOS-3.10.3-Backup.img.xz` após [unir as cinco partes e validar o MD5](#unir).
+1. Abra o Etcher e clique em **Flash from file**. Selecione o arquivo `.img.xz` após [unir as partes e validar o MD5](#unir).
 2. Clique em **Select target**. Compare o modelo e a capacidade com os da unidade que você quer apagar.
 3. Clique em **Flash!** e autorize a operação no sistema.
 4. Aguarde a gravação e a validação. Se aparecer um aviso pedindo para formatar a unidade, **cancele**.
@@ -126,14 +120,13 @@ Com a validação concluída, siga para o [primeiro boot](#primeiro-boot).
 <a id="linux"></a>
 ## Opção 2 · Terminal Linux
 
-Use Bash, GNU Coreutils, util-linux e XZ Utils. A imagem é descompactada durante a gravação, sem criar um arquivo intermediário de 16 GB. Para substituir o disco que executa o Linux atual, inicialize primeiro por outra mídia.
+Use Bash, GNU Coreutils, util-linux e XZ Utils. A imagem é descompactada durante a gravação, sem criar um arquivo intermediário descompactado. Para substituir o disco que executa o Linux atual, inicialize primeiro por outra mídia.
 
 ### 1. Confira o arquivo e identifique o disco
 
-Abra o terminal na pasta da imagem. O primeiro comando deve indicar `OK`. Se falhar, interrompa o processo.
+Após [validar o MD5](#unir), liste os discos conectados.
 
 ```bash
-md5sum -c SteamOS-3.10.3-Backup.img.xz.md5
 lsblk -e 7 -o NAME,PATH,TYPE,TRAN,SIZE,LOG-SEC,MODEL,SERIAL,MOUNTPOINTS
 ```
 
@@ -155,16 +148,23 @@ sudo umount /dev/sdX1
 
 ### 3. Grave e valide
 
-Execute o bloco inteiro em **Bash** na pasta da imagem. Ele pede o caminho do disco, exibe os dados da unidade e solicita uma segunda confirmação. A leitura final verifica somente os bytes da imagem, antes da expansão no primeiro boot.
+Execute o bloco inteiro em **Bash** na pasta da imagem. Tenha em mãos o **SHA-256 da imagem bruta** publicado nas notas da release. O bloco calcula o tamanho descompactado, pede o caminho do disco, exibe os dados da unidade e solicita uma segunda confirmação. A leitura final verifica somente os bytes da imagem, antes da expansão no primeiro boot.
 
 ```bash
 (
   set -euo pipefail
-  imagem=SteamOS-3.10.3-Backup.img.xz
-  bytes=16108224512
-  esperado=58bbce1a48d21707b2acf1be06025198e2c36110bb12ea3d34084d57ebe9b52f
-
-  printf '%s  %s\n' db737cfbdd67094fc65e04e2348d4ef1e7cdbee1e971268cc9f23456800acb8d "$imagem" | sha256sum -c -
+  set -- ./*.img.xz
+  [[ $# == 1 && -f "$1" ]] || { echo 'Use uma única imagem reunida.'; exit 1; }
+  imagem=$1
+  atual=$(md5sum "$imagem")
+  [[ "${atual%% *}" == "$(awk 'NR==1 {print $1}' "$imagem.md5")" ]] || { echo 'MD5 divergente.'; exit 1; }
+  bytes=$(xz --robot --list "$imagem" | awk '$1=="totals" {print $5}')
+  [[ "$bytes" =~ ^[1-9][0-9]*$ ]] || exit 1
+  read -r -p 'SHA-256 da imagem bruta (.img) > ' esperado
+  [[ "$esperado" =~ ^[a-fA-F0-9]{64}$ ]] || exit 1
+  esperado=${esperado,,}
+  original=$(xz -dc -- "$imagem" | sha256sum)
+  [[ "${original%% *}" == "$esperado" ]] || { echo 'SHA-256 divergente. Gravação cancelada.'; exit 1; }
   read -r -p 'Caminho do disco inteiro a apagar > ' disco
   [[ -b "$disco" && "$(lsblk -dnro TYPE "$disco")" == disk ]] || exit 1
   lsblk -o PATH,TYPE,SIZE,MODEL,SERIAL,MOUNTPOINTS "$disco"
@@ -197,43 +197,5 @@ Se o bloco terminar sem a mensagem **Gravação verificada**, confira o caminho,
 
 1. Desligue o computador. Desconecte o disco de origem e outras cópias do backup, pois compartilham os mesmos identificadores de partição.
 2. Abra o menu de boot do firmware e selecione a entrada **UEFI** da unidade restaurada.
-3. Aguarde a expansão automática da `/home` e a recriação do arquivo de troca de 1 GiB. Evite interromper essa etapa.
+3. Aguarde a expansão automática da `/home` e a recriação do arquivo de troca. Evite interromper essa etapa.
 4. No terminal do SteamOS, use `df -h /home` para conferir o espaço e `swapon --show` para verificar a troca.
-
-## Testes
-
-A imagem contém oito partições. A `/home` começa com **4,125 GiB**. Nos testes em QEMU com UEFI, a partição e o sistema de arquivos ext4 cresceram juntos.
-
-| Disco virtual | Tamanho final da partição `/home` | Swap recriado |
-| --- | ---: | :---: |
-| USB de 32 GB | 20,32 GB | Sim |
-| NVMe de 128 GB | 116,32 GB | Sim |
-
-O SHA-256 da imagem descompactada coincidiu com o da imagem testada. O Gamescope apresentou falhas na GPU virtual. A compatibilidade do modo de jogo depende do hardware. Os testes não incluíram uma gravação física pelo Etcher.
-
-<details>
-<summary><strong>Integridade e detalhes do backup</strong></summary>
-
-- Sistema A · SteamOS 3.10.3
-- Sistema B · SteamOS 3.9.10
-- Partições · `esp`, `efi-A`, `efi-B`, `rootfs-A`, `rootfs-B`, `var-A`, `var-B`, `home`
-- ext4 da cópia · journal de 128 MiB e reserva de blocos de 1%
-
-**MD5 do arquivo compactado**
-
-`e7bc8ab08f111433cee9e2306e4d545c`
-
-**SHA-256 do arquivo compactado**
-
-```text
-db737cfbdd67094fc65e04e2348d4ef1e7cdbee1e971268cc9f23456800acb8d
-```
-
-**SHA-256 da imagem bruta**
-
-```text
-58bbce1a48d21707b2acf1be06025198e2c36110bb12ea3d34084d57ebe9b52f
-```
-
-</details>
-
