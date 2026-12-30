@@ -6,7 +6,7 @@
 
 Restaure o SteamOS em um SSD ou em uma unidade USB. No primeiro boot, o sistema amplia a partição de dados para ocupar o espaço disponível.
 
-[Baixar a imagem](#download) · [Gravar com Etcher](#balenaetcher) · [Gravar pelo terminal](#linux) · [Primeiro boot](#primeiro-boot) · [Testes](#testes)
+[Baixar a imagem](#download) · [Unir e validar](#unir) · [Gravar com Etcher](#balenaetcher) · [Gravar pelo terminal](#linux) · [Primeiro boot](#primeiro-boot) · [Testes](#testes)
 
 </div>
 
@@ -16,15 +16,89 @@ Restaure o SteamOS em um SSD ou em uma unidade USB. No primeiro boot, o sistema 
 <a id="download"></a>
 ## Baixar a imagem de restauração
 
-As imagens de restauração serão publicadas como **artefatos na seção Releases** deste repositório. Cada versão seguirá o padrão `release-x.y.z`, por exemplo, `release-3.10.3`. Clonar o repositório ou baixar o código-fonte não inclui a imagem.
+As imagens são distribuídas em partes nas [Releases do projeto](https://github.com/sandersouza/easy-steamos-preview/releases). Para a versão **3.10.3**, abra `release-3.10.3` e baixe os **seis arquivos** em **Assets**. Os pacotes de código-fonte do GitHub não incluem a imagem.
 
-1. Abra **Releases** e escolha a versão desejada.
-2. Em **Assets**, baixe a imagem e o arquivo de verificação `.md5` da mesma versão. Se a imagem estiver dividida, baixe todas as partes e siga as instruções da release para recompor o arquivo `.img.xz`.
-3. Guarde o `.img.xz` e o `.md5` na mesma pasta, em uma unidade diferente daquela que será apagada.
+| Arquivo | Tamanho em bytes |
+| --- | ---: |
+| `SteamOS-3.10.3-Backup.img.xz.001` | 1.900.000.000 |
+| `SteamOS-3.10.3-Backup.img.xz.002` | 1.900.000.000 |
+| `SteamOS-3.10.3-Backup.img.xz.003` | 1.900.000.000 |
+| `SteamOS-3.10.3-Backup.img.xz.004` | 1.900.000.000 |
+| `SteamOS-3.10.3-Backup.img.xz.005` | 1.107.872.492 |
+| `SteamOS-3.10.3-Backup.img.xz.md5` | 63 |
 
-Os nomes de arquivo, tamanhos e valores MD5 e SHA-256 deste guia correspondem à versão **3.10.3**. Para outras versões, use os dados da respectiva release.
+Salve tudo na mesma pasta, mantendo os nomes originais. Reserve **18 GB livres antes do download** para as partes e a imagem reunida. Use uma unidade diferente do destino, com suporte a arquivos maiores que 4 GB, como ext4, NTFS, exFAT ou APFS. FAT32 não comporta a imagem final.
 
-## Antes de começar
+<a id="unir"></a>
+## Unir as partes e validar o MD5
+
+Abra o terminal na pasta dos downloads e execute **apenas o bloco do seu sistema**. Os comandos unem as partes de `.001` a `.005` em ordem e verificam o arquivo compactado. O arquivo `.md5` serve apenas para a conferência.
+
+### Linux · Bash
+
+```bash
+(
+  set -eC
+  img=SteamOS-3.10.3-Backup.img.xz
+  cat "$img".{001,002,003,004,005} > "$img"
+  md5sum -c "$img.md5"
+)
+```
+
+O resultado esperado é `SteamOS-3.10.3-Backup.img.xz: OK`.
+
+### Windows · PowerShell
+
+```powershell
+& {
+    $ErrorActionPreference = 'Stop'
+    $img = 'SteamOS-3.10.3-Backup.img.xz'
+    $md5 = ((Get-Content -LiteralPath "$img.md5" -Raw) -split '\s+')[0]
+    $partes = 1..5 | ForEach-Object {
+        Get-Item -LiteralPath ('{0}.{1:D3}' -f $img, $_)
+    }
+    $destino = [IO.File]::Open((Join-Path $PWD.Path $img), 'CreateNew', 'Write')
+    try {
+        foreach ($parte in $partes) {
+            $origem = $parte.OpenRead()
+            try { $origem.CopyTo($destino) } finally { $origem.Dispose() }
+        }
+    } finally { $destino.Dispose() }
+    $atual = (Get-FileHash -LiteralPath $img -Algorithm MD5).Hash
+    if ($atual -ne $md5) { throw 'MD5 divergente. Não grave a imagem.' }
+    "MD5 OK — $atual"
+}
+```
+
+### macOS · Zsh
+
+```zsh
+(
+  set -eC
+  img=SteamOS-3.10.3-Backup.img.xz
+  cat "$img".{001,002,003,004,005} > "$img"
+  esperado=$(awk 'NR==1 {print $1}' "$img.md5")
+  atual=$(md5 -q "$img")
+  [[ "$atual" == "$esperado" ]] || { echo "MD5 divergente. Não grave a imagem."; exit 1; }
+  echo "MD5 OK — $atual"
+)
+```
+
+### Antes de gravar
+
+Confira se o resultado é **OK** e se os dados correspondem a esta versão.
+
+| Imagem reunida | `SteamOS-3.10.3-Backup.img.xz` |
+| --- | --- |
+| Tamanho | 8.707.872.492 bytes |
+| MD5 | `e7bc8ab08f111433cee9e2306e4d545c` |
+
+> [!IMPORTANT]
+> **Se a validação falhar, pare.** Confira os nomes e tamanhos das partes, baixe novamente as que estiverem incorretas e mova a imagem incompleta para outra pasta antes de repetir a união. Os comandos evitam sobrescrever uma imagem existente.
+
+Com o MD5 confirmado, use **somente o arquivo final `.img.xz`** no [Etcher](#balenaetcher) ou no [terminal Linux](#linux). Mantenha a imagem compactada. Nunca grave as partes individualmente.
+
+## Requisitos para gravação
 
 | Item | O que você precisa |
 | --- | --- |
@@ -42,7 +116,7 @@ Os nomes de arquivo, tamanhos e valores MD5 e SHA-256 deste guia correspondem à
 
 **[Baixar para Windows, macOS ou Linux](https://etcher.balena.io/)** · [Versões oficiais no GitHub](https://github.com/balena-io/etcher/releases/latest)
 
-1. Abra o Etcher e clique em **Flash from file**. Selecione o arquivo `.img.xz` diretamente.
+1. Abra o Etcher e clique em **Flash from file**. Selecione `SteamOS-3.10.3-Backup.img.xz` após [unir as cinco partes e validar o MD5](#unir).
 2. Clique em **Select target**. Compare o modelo e a capacidade com os da unidade que você quer apagar.
 3. Clique em **Flash!** e autorize a operação no sistema.
 4. Aguarde a gravação e a validação. Se aparecer um aviso pedindo para formatar a unidade, **cancele**.
